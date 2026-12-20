@@ -123,6 +123,20 @@
         .gift-note-input { width: 100%; padding: 10px; margin: 8px 0 0 0; background: var(--bg-deep); border: 1px solid #3a506b; color: white; border-radius: 8px; font-size: 14px; }
         .gift-note-input::placeholder { color: #5c677d; }
         .gift-note { color: #ffd166; font-size: 13px; font-style: italic; margin-top: 4px; line-height: 1.5; }
+        .gift-who-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .gift-who-row label { font-size: 15px; font-weight: bold; color: var(--neon-cyan); white-space: nowrap; }
+        .gift-who-row select { flex: 1; }
+        .gift-own-box { background: rgba(0,255,255,0.04); border: 1px solid #3a506b; border-radius: 10px; padding: 12px; }
+        .gift-own-title { font-size: 15px; font-weight: bold; margin-bottom: 6px; }
+        .gift-own-hint { font-size: 12px; color: #5c677d; margin-top: 4px; }
+        .gift-hint { font-size: 13px; color: #8d99ae; text-align: center; padding: 14px 0 4px; line-height: 1.6; }
+        .gift-board-title { margin: 22px 0 10px; font-size: 15px; font-weight: bold; color: var(--neon-orange); }
+        .gift-cat-block { border: 1px solid #3a506b; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+        .gift-cat-title { display: flex; justify-content: space-between; align-items: center; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
+        .gift-cat-count { font-size: 12px; color: #8d99ae; font-weight: normal; }
+        .gift-anon-item { color: #ffd166; font-size: 14px; padding: 8px 0; border-top: 1px dashed #2a3a55; line-height: 1.5; }
+        .gift-cat-title + .gift-anon-item { border-top: none; }
+        .gift-anon-empty { color: #5c677d; font-size: 13px; padding: 4px 0; }
         .result-box { background: var(--bg-deep); padding: 15px; border-radius: 8px; margin-top: 10px; border: 1px solid var(--neon-cyan); }
         .result-row { margin-bottom: 8px; font-size: 15px; color: #ccc; }
         .result-row b { color: white; }
@@ -234,8 +248,8 @@
                 <div class="card">
                     <h3>🏷️ 禮物分組</h3>
                     <div style="font-size:13px; color:#8d99ae; line-height:1.6; margin-bottom:12px;">
-                        每個人替自己的禮物選一個分類（吃的／喝的／玩的／樂的／其他），
-                        再留一句話給自己的禮物 —— 等等抽到的人會看到這句話 😉
+                        先選「你是誰」，再填自己禮物的分類和簡介；
+                        下面的清單會依分類列出大家的禮物簡介，不記名。
                     </div>
                     <div id="giftGroupContainer"></div>
                 </div>
@@ -392,6 +406,16 @@
         ];
         // 每個人寫給自己那份禮物的一句話：giftNotes[名字] = "…"
         let giftNotes = {};
+
+        // 「你是誰」：存在這台手機的 localStorage，不用每次重選
+        let giftWho = '';
+        try { giftWho = localStorage.getItem('xmas_gift_who') || ''; } catch (e) { giftWho = ''; }
+
+        function setGiftWho(name) {
+            giftWho = name || '';
+            try { localStorage.setItem('xmas_gift_who', giftWho); } catch (e) {}
+            renderGiftGroupUI();
+        }
 
         function escapeHtml(str) {
             return String(str).replace(/[&<>"']/g, c => ({
@@ -579,39 +603,94 @@
         // === 6. 抽禮物邏輯 ===
         function renderGiftGroupUI() {
             const container = document.getElementById('giftGroupContainer');
+            if (!container) return;
             if (members.length === 0) {
                 container.innerHTML = '<div style="color:#5c677d; font-size:14px; text-align:center;">請先至記帳頁面新增成員</div>';
                 return;
             }
-            container.innerHTML = '';
-            members.forEach(m => {
-                const currentTier = giftTiers[m] || "";
-                const note = escapeHtml(giftNotes[m] || "");
-                const options = GIFT_GROUPS.map(g =>
-                    `<option value="${g.key}" ${currentTier === g.key ? "selected" : ""}>${g.label}</option>`
+
+            // 之前選過的人如果已經不在名單裡，就回到未選狀態
+            if (giftWho && !members.includes(giftWho)) giftWho = '';
+
+            const whoOptions = ['<option value="">-- 請選擇你是誰 --</option>']
+                .concat(members.map(m => `<option value="${escapeHtml(m)}" ${m === giftWho ? 'selected' : ''}>${escapeHtml(m)}</option>`))
+                .join('');
+
+            let html = `
+                <div class="gift-who-row">
+                    <label for="giftWhoSelect">🙋 你是誰？</label>
+                    <select id="giftWhoSelect" onchange="setGiftWho(this.value)">${whoOptions}</select>
+                </div>`;
+
+            if (!giftWho) {
+                html += `<div class="gift-hint">先選你是誰，才能填自己的禮物分類和簡介 👇</div>`;
+            } else {
+                const myTier = giftTiers[giftWho] || '';
+                const myNote = escapeHtml(giftNotes[giftWho] || '');
+                const myOptions = GIFT_GROUPS.map(g =>
+                    `<option value="${g.key}" ${myTier === g.key ? 'selected' : ''}>${g.label}</option>`
                 ).join('');
-                container.innerHTML += `
-                    <div class="gift-member-row">
-                        <div class="gift-name">👤 ${m}</div>
-                        <select onchange="updateGiftTier('${m}', this.value)">
-                            <option value="" ${currentTier === "" ? "selected" : ""}>未分組</option>
-                            ${options}
-                        </select>
-                        <input type="text" class="gift-note-input" maxlength="40"
-                               placeholder="寫一句話給自己的禮物（例如：吃完會幸福）"
-                               value="${note}"
-                               onchange="updateGiftNote('${m}', this.value)">
-                    </div>
-                `;
+                html += `
+                <div class="gift-own-box">
+                    <div class="gift-own-title">✏️ ${escapeHtml(giftWho)} 的好禮物</div>
+                    <select data-m="${escapeHtml(giftWho)}" onchange="updateGiftTier(this.dataset.m, this.value)">
+                        <option value="" ${myTier === '' ? 'selected' : ''}>-- 選分類 --</option>
+                        ${myOptions}
+                    </select>
+                    <input type="text" class="gift-note-input" maxlength="60"
+                           placeholder="用一句話介紹你的禮物（例如：吃完會幸福的抹茶餅乾）"
+                           value="${myNote}" data-m="${escapeHtml(giftWho)}"
+                           onchange="updateGiftNote(this.dataset.m, this.value)">
+                    <div class="gift-own-hint">選好分類、打完簡介就會自動存檔 ✓</div>
+                </div>`;
+            }
+
+            // ---- 下面：依分類列出別人的禮物（不記名） ----
+            const others = members.filter(m => m !== giftWho);
+            const buckets = {};
+            GIFT_GROUPS.forEach(g => { buckets[g.key] = []; });
+            let uncategorized = 0;
+            others.forEach(m => {
+                const t = giftTiers[m] || '';
+                if (buckets[t]) buckets[t].push(giftNotes[m] || '');
+                else uncategorized++;
             });
+
+            html += `<div class="gift-board-title">👀 大家的禮物（不記名）</div>`;
+
+            GIFT_GROUPS.forEach(g => {
+                const items = buckets[g.key];
+                html += `
+                <div class="gift-cat-block">
+                    <div class="gift-cat-title"><span>${g.label}</span><span class="gift-cat-count">${items.length} 份</span></div>`;
+                if (items.length === 0) {
+                    html += `<div class="gift-anon-empty">這個分類還沒有禮物</div>`;
+                } else {
+                    items.forEach(note => {
+                        html += `<div class="gift-anon-item">🎁 ${note ? escapeHtml(note) : '<span style="color:#5c677d;">神秘禮物（還沒寫簡介）</span>'}</div>`;
+                    });
+                }
+                html += `</div>`;
+            });
+
+            if (uncategorized > 0) {
+                html += `<div class="gift-hint" style="padding:4px 0 0;">還有 ${uncategorized} 人還沒選分類，抽籤時不會被抽到。</div>`;
+            }
+
+            container.innerHTML = html;
         }
 
-        function updateGiftTier(member, tier) { db.ref(`party_data/gift_tiers/${member}`).set(tier); }
+        function updateGiftTier(member, tier) {
+            if (!member) return;
+            if (!tier) { db.ref(`party_data/gift_tiers/${member}`).remove(); return; }
+            db.ref(`party_data/gift_tiers/${member}`).set(tier);
+        }
 
         function updateGiftNote(member, text) {
+            if (!member) return;
             const t = (text || '').trim();
             if (!t) { db.ref(`party_data/gift_notes/${member}`).remove(); return; }
-            db.ref(`party_data/gift_notes/${member}`).set(t.slice(0, 40));
+            db.ref(`party_data/gift_notes/${member}`).set(t.slice(0, 60));
         }
 
         function shuffleDerangement(arr) {
