@@ -117,6 +117,12 @@
         .game-status { text-align: center; font-size: 24px; font-weight: bold; margin: 20px 0; min-height: 30px; font-family: monospace; }
         .gift-group-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #3a506b; }
         .gift-group-item select { width: auto; padding: 6px; margin: 0; font-size: 14px; background: #1a2a4a; }
+        .gift-member-row { padding: 12px 0; border-bottom: 1px solid #3a506b; }
+        .gift-member-row:last-child { border-bottom: none; }
+        .gift-name { font-size: 15px; font-weight: bold; margin-bottom: 8px; }
+        .gift-note-input { width: 100%; padding: 10px; margin: 8px 0 0 0; background: var(--bg-deep); border: 1px solid #3a506b; color: white; border-radius: 8px; font-size: 14px; }
+        .gift-note-input::placeholder { color: #5c677d; }
+        .gift-note { color: #ffd166; font-size: 13px; font-style: italic; margin-top: 4px; line-height: 1.5; }
         .result-box { background: var(--bg-deep); padding: 15px; border-radius: 8px; margin-top: 10px; border: 1px solid var(--neon-cyan); }
         .result-row { margin-bottom: 8px; font-size: 15px; color: #ccc; }
         .result-row b { color: white; }
@@ -226,7 +232,11 @@
 
             <div id="giftsTab" class="tab-content">
                 <div class="card">
-                    <h3>🏷️ 好禮物分組</h3>
+                    <h3>🏷️ 禮物分組</h3>
+                    <div style="font-size:13px; color:#8d99ae; line-height:1.6; margin-bottom:12px;">
+                        每個人替自己的禮物選一個分類（吃的／喝的／玩的／樂的／其他），
+                        再留一句話給自己的禮物 —— 等等抽到的人會看到這句話 😉
+                    </div>
                     <div id="giftGroupContainer"></div>
                 </div>
                 <div class="card">
@@ -262,6 +272,13 @@
                     <select id="scorePlayerSelect"></select>
                     <input type="number" id="scoreChange" placeholder="分數 (如 10 或 -10)">
                     <button class="action-btn" onclick="updateScore()">更新分數</button>
+                </div>
+                <div class="card" style="border-color: var(--neon-red);">
+                    <h3 style="color: var(--neon-red);">🧹 分數重置</h3>
+                    <div style="font-size:13px; color:#8d99ae; line-height:1.6; margin-bottom:10px;">
+                        把所有人的分數歸零（需要主辦人密碼）。
+                    </div>
+                    <button class="action-btn secondary" onclick="resetAllScores()">全部歸零</button>
                 </div>
             </div>
 
@@ -364,6 +381,29 @@
         let giftTiers = {}; 
         let giftResults = { good: null, bad: null }; 
         let scores = {};
+
+        // 禮物的五個分類：key 存進 Firebase，label 顯示在畫面上
+        const GIFT_GROUPS = [
+            { key: 'food',  label: '🍱 吃的' },
+            { key: 'drink', label: '🥤 喝的' },
+            { key: 'play',  label: '🎮 玩的' },
+            { key: 'fun',   label: '🎉 樂的' },
+            { key: 'other', label: '🎁 其他' }
+        ];
+        // 每個人寫給自己那份禮物的一句話：giftNotes[名字] = "…"
+        let giftNotes = {};
+
+        function escapeHtml(str) {
+            return String(str).replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[c]));
+        }
+
+        // 有人正在打「悄悄話」時不要重畫清單，免得鍵盤被收掉
+        function isTypingGiftNote() {
+            const a = document.activeElement;
+            return !!(a && a.classList && a.classList.contains('gift-note-input'));
+        }
 
         // === 4. 成員與記帳邏輯 ===
         function addMember() {
@@ -545,22 +585,34 @@
             }
             container.innerHTML = '';
             members.forEach(m => {
-                let currentTier = giftTiers[m] || "";
+                const currentTier = giftTiers[m] || "";
+                const note = escapeHtml(giftNotes[m] || "");
+                const options = GIFT_GROUPS.map(g =>
+                    `<option value="${g.key}" ${currentTier === g.key ? "selected" : ""}>${g.label}</option>`
+                ).join('');
                 container.innerHTML += `
-                    <div class="gift-group-item">
-                        <span>👤 ${m}</span>
+                    <div class="gift-member-row">
+                        <div class="gift-name">👤 ${m}</div>
                         <select onchange="updateGiftTier('${m}', this.value)">
-                            <option value="" ${currentTier==="" ? "selected":""}>未分組</option>
-                            <option value="1500" ${currentTier==="1500" ? "selected":""}>1500元組</option>
-                            <option value="1000" ${currentTier==="1000" ? "selected":""}>1000元組</option>
-                            <option value="500" ${currentTier==="500" ? "selected":""}>500元組</option>
+                            <option value="" ${currentTier === "" ? "selected" : ""}>未分組</option>
+                            ${options}
                         </select>
+                        <input type="text" class="gift-note-input" maxlength="40"
+                               placeholder="寫一句話給自己的禮物（例如：吃完會幸福）"
+                               value="${note}"
+                               onchange="updateGiftNote('${m}', this.value)">
                     </div>
                 `;
             });
         }
 
         function updateGiftTier(member, tier) { db.ref(`party_data/gift_tiers/${member}`).set(tier); }
+
+        function updateGiftNote(member, text) {
+            const t = (text || '').trim();
+            if (!t) { db.ref(`party_data/gift_notes/${member}`).remove(); return; }
+            db.ref(`party_data/gift_notes/${member}`).set(t.slice(0, 40));
+        }
 
         function shuffleDerangement(arr) {
             if (arr.length <= 1) return null; 
@@ -580,31 +632,39 @@
         }
 
         function drawGoodGifts() {
-            let groups = { "1500": [], "1000": [], "500": [] };
+            // 依五個分類把成員分堆
+            const groups = {};
+            GIFT_GROUPS.forEach(g => { groups[g.key] = []; });
             members.forEach(m => {
-                let tier = giftTiers[m];
+                const tier = giftTiers[m];
                 if (tier && groups[tier]) groups[tier].push(m);
             });
 
             let newResults = {};
-            let hasError = false;
 
-            for (let t in groups) {
-                let groupMembers = groups[t];
-                if (groupMembers.length > 0) {
-                    let letters = [];
-                    for (let i = 0; i < groupMembers.length; i++) { letters.push(String.fromCharCode(65 + i)); }
-                    for (let i = letters.length - 1; i > 0; i--) {
-                        const j = Math.floor(Math.random() * (i + 1));
-                        [letters[i], letters[j]] = [letters[j], letters[i]];
-                    }
-                    newResults[t] = groupMembers.map((m, i) => ({ drawer: m, gotGiftCode: letters[i] }));
+            GIFT_GROUPS.forEach(g => {
+                const groupMembers = groups[g.key];
+                if (groupMembers.length === 0) return;
+
+                // 該組的禮物代碼 A、B、C…（依序對應「帶這個禮物的人」）
+                const letters = groupMembers.map((_, i) => String.fromCharCode(65 + i));
+                // 洗牌決定每個人抽到哪個代碼
+                const shuffled = [...letters];
+                for (let i = shuffled.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
                 }
-            }
 
-            if (!hasError && Object.keys(newResults).length > 0) {
+                newResults[g.key] = groupMembers.map((m, i) => {
+                    const code = shuffled[i];
+                    const owner = groupMembers[letters.indexOf(code)];
+                    return { drawer: m, gotGiftCode: code, giftNote: giftNotes[owner] || "" };
+                });
+            });
+
+            if (Object.keys(newResults).length > 0) {
                 db.ref('party_data/gift_results/good').set(newResults);
-            } else if (!hasError) {
+            } else {
                 alert("目前沒有任何人被分配到組別內喔！");
             }
         }
@@ -636,12 +696,16 @@
                 drawGoodBtn.style.display = 'none';
                 goodBox.style.display = 'block';
                 goodBox.innerHTML = '';
-                ['1500', '1000', '500'].forEach(t => {
-                    if (giftResults.good[t]) {
-                        goodBox.innerHTML += `<div style="color:#ff9f1c; font-weight:bold; margin: 10px 0 5px 0;">✨ ${t}元組：</div>`;
-                        giftResults.good[t].forEach(res => {
+                GIFT_GROUPS.forEach(g => {
+                    const list = giftResults.good[g.key];
+                    if (list && list.length) {
+                        goodBox.innerHTML += `<div style="color:#ff9f1c; font-weight:bold; margin: 10px 0 5px 0;">✨ ${g.label}組：</div>`;
+                        list.forEach(res => {
                             let display = res.gotGiftCode ? `禮物 ${res.gotGiftCode}` : res.gotGiftFrom;
-                            goodBox.innerHTML += `<div class="result-row"><b>${res.drawer}</b> 抽到 👉 <b style="color:#0f0;">${display}</b></div>`;
+                            const note = res.giftNote
+                                ? `<div class="gift-note">💬 「${escapeHtml(res.giftNote)}」</div>`
+                                : '';
+                            goodBox.innerHTML += `<div class="result-row"><b>${res.drawer}</b> 抽到 👉 <b style="color:#0f0;">${display}</b>${note}</div>`;
                         });
                     }
                 });
@@ -807,10 +871,29 @@
             });
         }
 
+        // 全部歸零：需要主辦人密碼
+        function resetAllScores() {
+            const pwd = prompt("主辦人專用：請輸入管理員密碼以重置所有人的分數");
+            if (pwd === null) return;
+            if (pwd !== "9527") { alert("❌ 密碼錯誤，拒絕重置！"); return; }
+            if (!confirm("確定要把所有人的分數都歸零嗎？")) return;
+            db.ref('party_data/scores').remove()
+                .then(() => alert("✅ 分數已全部歸零！"))
+                .catch(() => alert("❌ 重置失敗，請檢查網路後再試。"));
+        }
+
         // === 8. 資料綁定 ===
         db.ref('party_data/members').on('value', (snapshot) => { members = snapshot.val() || []; updateMemberUI(); });
         db.ref('party_data/expenses').on('value', (snapshot) => { expenses = snapshot.val() || {}; updateExpenseAndSettlementUI(); });
-        db.ref('party_data/gift_tiers').on('value', (snapshot) => { giftTiers = snapshot.val() || {}; renderGiftGroupUI(); });
+        db.ref('party_data/gift_tiers').on('value', (snapshot) => {
+            giftTiers = snapshot.val() || {};
+            if (!isTypingGiftNote()) renderGiftGroupUI();
+        });
+        db.ref('party_data/gift_notes').on('value', (snapshot) => {
+            giftNotes = snapshot.val() || {};
+            if (!isTypingGiftNote()) renderGiftGroupUI();
+            renderGiftResultsUI();
+        });
         db.ref('party_data/gift_results').on('value', (snapshot) => { giftResults = snapshot.val() || { good: null, bad: null }; renderGiftResultsUI(); });
         db.ref('party_data/scores').on('value', (snapshot) => { scores = snapshot.val() || {}; updateScoreUI(); });
         
