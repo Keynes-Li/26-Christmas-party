@@ -816,5 +816,39 @@
         
         initGameSync();
     </script>
+    <script>
+  // 檢查瀏覽器是否支援 Service Worker
+  if ('serviceWorker' in navigator) {
+    // 等頁面完全載入後再註冊，避免阻塞首頁渲染
+    window.addEventListener('load', async () => {
+      try {
+        // 注册 service worker
+        // updateViaCache: 'none' 強制瀏覽器每次都重新從網路檢查 service-worker.js
+        // （GitHub Pages 的 HTTP 快取可能會讓瀏覽器誤以為沒有更新）
+        const reg = await navigator.serviceWorker.register('./service-worker.js', {
+          updateViaCache: 'none',
+        });
+
+        // 載入後立即強制觸發一次更新檢查，確保最新版被找到
+        reg.update();
+
+        // 監聽 controllerchange：當新的 service worker 接管頁面時，
+        // 自動重新載入一次讓畫面馬上變新版
+        // refreshing 旗標避免重新載入時觸發無限循環
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (refreshing) return;
+          refreshing = true;
+          window.location.reload();
+        });
+
+        console.log('Service Worker 註冊成功，範圍：', reg.scope);
+      } catch (err) {
+        console.warn('Service Worker 註冊失敗，已以一般模式繼續運作：', err);
+      }
+    });
+  }
+  // 瀏覽器不支援 service worker 時：安靜略過，不影響頁面正常使用
+</script>
 </body>
 </html>
