@@ -137,6 +137,14 @@
         .gift-anon-item { color: #ffd166; font-size: 14px; padding: 8px 0; border-top: 1px dashed #2a3a55; line-height: 1.5; }
         .gift-cat-title + .gift-anon-item { border-top: none; }
         .gift-anon-empty { color: #5c677d; font-size: 13px; padding: 4px 0; }
+        .number-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; padding: 2px 8px; margin-left: 6px; border-radius: 999px; background: var(--neon-orange); color: #050914; font-weight: 900; font-size: 13px; }
+        .number-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dashed #2a3a55; }
+        .number-row:last-child { border-bottom: none; }
+        .number-row input.number-input { width: 92px; margin: 0; padding: 8px; text-align: center; font-weight: bold; font-size: 17px; color: var(--neon-orange); border-color: var(--neon-orange); }
+        .number-row .no-num { color: #5c677d; font-size: 13px; }
+        .number-empty { color: #5c677d; font-size: 14px; text-align: center; padding: 10px 0; }
+        .gift-my-number { margin-top: 10px; padding: 10px; border-radius: 8px; background: rgba(255,159,28,0.12); border: 1px solid var(--neon-orange); color: #fff; font-size: 15px; }
+        .gift-my-number b { color: var(--neon-orange); font-size: 20px; }
         .result-box { background: var(--bg-deep); padding: 15px; border-radius: 8px; margin-top: 10px; border: 1px solid var(--neon-cyan); }
         .result-row { margin-bottom: 8px; font-size: 15px; color: #ccc; }
         .result-row b { color: white; }
@@ -227,6 +235,18 @@
                         <button onclick="generateGroups()" style="padding: 5px 15px; background: var(--neon-cyan); color: #050914; border: none; border-radius: 5px; font-weight: bold; cursor: pointer;">開始分組</button>
                     </div>
                     <div id="groupResultContainer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 10px;">
+                    </div>
+                </div>
+                <div class="card" style="border-color: var(--neon-orange);">
+                    <h3 style="color: var(--neon-orange);">🔢 派對編號</h3>
+                    <div style="font-size:13px; color:#8d99ae; line-height:1.6; margin-bottom:12px;">
+                        幫每位成員配一個 1～N 的編號。之後在「🎁 抽禮物」分頁會顯示你自己的編號；
+                        這裡改了號碼（或重新編號），抽禮物那邊的編號也會立刻跟著變。
+                    </div>
+                    <div id="numbersContainer"></div>
+                    <div style="display:flex; gap:10px; margin-top:12px;">
+                        <button class="action-btn" style="margin:0; flex:1;" onclick="assignNumbersRandom()">🎲 隨機編號</button>
+                        <button class="action-btn secondary" style="margin:0; flex:1;" onclick="clearNumbers()">🧹 清除編號</button>
                     </div>
                 </div>
                 <div class="card">
@@ -407,6 +427,12 @@
         // 每個人寫給自己那份禮物的一句話：giftNotes[名字] = "…"
         let giftNotes = {};
 
+        // 派對編號：memberNumbers[名字] = 數字（遊戲分頁產生，抽禮物頁共用同一份）
+        let memberNumbers = {};
+
+        // 主辦人密碼（重置類操作用）
+        const ADMIN_PASSWORD = "9527";
+
         // 「你是誰」：存在這台手機的 localStorage，不用每次重選
         let giftWho = '';
         try { giftWho = localStorage.getItem('xmas_gift_who') || ''; } catch (e) { giftWho = ''; }
@@ -426,7 +452,7 @@
         // 有人正在打「悄悄話」時不要重畫清單，免得鍵盤被收掉
         function isTypingGiftNote() {
             const a = document.activeElement;
-            return !!(a && a.classList && a.classList.contains('gift-note-input'));
+            return !!(a && a.classList && (a.classList.contains('gift-note-input') || a.classList.contains('number-input')));
         }
 
         // === 4. 成員與記帳邏輯 ===
@@ -473,6 +499,7 @@
             }
 
             renderGiftGroupUI();
+            renderNumbersUI();
             updateScoreUI();
         }
 
@@ -600,6 +627,98 @@
             });
         }
 
+        // === 5-2. 派對編號 ===
+        function renderNumbersUI() {
+            const box = document.getElementById('numbersContainer');
+            if (!box) return;
+
+            if (members.length === 0) {
+                box.innerHTML = '<div class="number-empty">請先至「📅 資訊」分頁新增派對成員</div>';
+                return;
+            }
+
+            // 有人正在輸入時不要重畫，免得輸入到一半被清掉
+            if (isTypingGiftNote()) return;
+
+            let html = '';
+            let assignedCount = 0;
+            members.forEach(m => {
+                const num = memberNumbers[m];
+                if (num !== undefined && num !== null && num !== '') assignedCount++;
+                html += `
+                    <div class="number-row">
+                        <span>👤 ${escapeHtml(m)}</span>
+                        <span>
+                            <input type="number" class="number-input" min="1" step="1" inputmode="numeric"
+                                   value="${num !== undefined && num !== null ? escapeHtml(num) : ''}"
+                                   placeholder="—" data-m="${escapeHtml(m)}"
+                                   onchange="updateMemberNumber(this.dataset.m, this.value)">
+                        </span>
+                    </div>`;
+            });
+
+            html += `<div class="gift-hint" style="padding:10px 0 0;">已編號 ${assignedCount} / ${members.length} 人`;
+            html += `・總人數 ${members.length} 人，建議編號 1～${members.length}</div>`;
+            box.innerHTML = html;
+        }
+
+        // 隨機把 1～N 分配給所有成員
+        function assignNumbersRandom() {
+            if (members.length === 0) { alert("請先在「📅 資訊」分頁新增派對成員！"); return; }
+            if (Object.keys(memberNumbers).length > 0 && !confirm("已經有編號了，要重新隨機編號嗎？")) return;
+
+            const nums = members.map((_, i) => i + 1);
+            for (let i = nums.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [nums[i], nums[j]] = [nums[j], nums[i]];
+            }
+            const map = {};
+            members.forEach((m, i) => { map[m] = nums[i]; });
+            db.ref('party_data/member_numbers').set(map)
+                .then(() => alert("🎲 已重新編號完成！"))
+                .catch(() => alert("❌ 編號失敗，請檢查網路後再試。"));
+        }
+
+        // 手動改號：改成別人已經用的號碼時，兩個人互換
+        function updateMemberNumber(member, value) {
+            if (!member) return;
+            const raw = (value === null || value === undefined) ? '' : String(value).trim();
+            if (raw === '') { db.ref(`party_data/member_numbers/${member}`).remove(); return; }
+
+            const num = parseInt(raw, 10);
+            if (isNaN(num) || num < 1) {
+                alert("請輸入大於 0 的整數編號！");
+                if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+                renderNumbersUI();
+                return;
+            }
+            if (num === Number(memberNumbers[member])) return;
+
+            const owner = members.find(m => m !== member && Number(memberNumbers[m]) === num);
+            if (owner) {
+                const oldNum = memberNumbers[member];
+                const updates = {};
+                updates[`party_data/member_numbers/${member}`] = num;
+                updates[`party_data/member_numbers/${owner}`] = (oldNum === undefined || oldNum === null || oldNum === '') ? null : oldNum;
+                db.ref().update(updates).then(() => {
+                    alert(`🔄 ${num} 號原本是 ${owner} 的，已幫你們兩個互換！`);
+                });
+            } else {
+                db.ref(`party_data/member_numbers/${member}`).set(num);
+            }
+        }
+
+        // 清除全部編號（需主辦人密碼）
+        function clearNumbers() {
+            const pwd = prompt("主辦人專用：請輸入管理員密碼以清除所有人的編號");
+            if (pwd === null) return;
+            if (pwd !== ADMIN_PASSWORD) { alert("❌ 密碼錯誤，拒絕重置！"); return; }
+            if (!confirm("確定要清除所有人的編號嗎？")) return;
+            db.ref('party_data/member_numbers').remove()
+                .then(() => alert("✅ 編號已全部清除！"))
+                .catch(() => alert("❌ 清除失敗，請檢查網路後再試。"));
+        }
+
         // === 6. 抽禮物邏輯 ===
         function renderGiftGroupUI() {
             const container = document.getElementById('giftGroupContainer');
@@ -630,9 +749,15 @@
                 const myOptions = GIFT_GROUPS.map(g =>
                     `<option value="${g.key}" ${myTier === g.key ? 'selected' : ''}>${g.label}</option>`
                 ).join('');
+                const myNum = memberNumbers[giftWho];
                 html += `
                 <div class="gift-own-box">
                     <div class="gift-own-title">✏️ ${escapeHtml(giftWho)} 的好禮物</div>
+                    <div class="gift-my-number">
+                        🔢 你的編號：${(myNum !== undefined && myNum !== null && myNum !== '')
+                            ? `<b>${escapeHtml(myNum)}</b> 號`
+                            : '<span style="color:#8d99ae;">還沒編號，請到「🎮 遊戲」分頁按「隨機編號」</span>'}
+                    </div>
                     <select data-m="${escapeHtml(giftWho)}" onchange="updateGiftTier(this.dataset.m, this.value)">
                         <option value="" ${myTier === '' ? 'selected' : ''}>-- 選分類 --</option>
                         ${myOptions}
@@ -784,7 +909,10 @@
                             const note = res.giftNote
                                 ? `<div class="gift-note">💬 「${escapeHtml(res.giftNote)}」</div>`
                                 : '';
-                            goodBox.innerHTML += `<div class="result-row"><b>${res.drawer}</b> 抽到 👉 <b style="color:#0f0;">${display}</b>${note}</div>`;
+                            const drawerNum = memberNumbers[res.drawer];
+                            const numBadge = (drawerNum !== undefined && drawerNum !== null && drawerNum !== '')
+                                ? `<span class="number-badge">#${escapeHtml(drawerNum)}</span>` : '';
+                            goodBox.innerHTML += `<div class="result-row"><b>${res.drawer}</b>${numBadge} 抽到 👉 <b style="color:#0f0;">${display}</b>${note}</div>`;
                         });
                     }
                 });
@@ -974,6 +1102,12 @@
             renderGiftResultsUI();
         });
         db.ref('party_data/gift_results').on('value', (snapshot) => { giftResults = snapshot.val() || { good: null, bad: null }; renderGiftResultsUI(); });
+        db.ref('party_data/member_numbers').on('value', (snapshot) => {
+            memberNumbers = snapshot.val() || {};
+            renderNumbersUI();
+            if (!isTypingGiftNote()) renderGiftGroupUI();
+            renderGiftResultsUI();
+        });
         db.ref('party_data/scores').on('value', (snapshot) => { scores = snapshot.val() || {}; updateScoreUI(); });
         
         initGameSync();
